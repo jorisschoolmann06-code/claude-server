@@ -13,6 +13,7 @@ import asyncio, base64, hashlib, hmac, re, struct, time
 from pathlib import Path
 
 DIAG_DIR = Path("/data/work/studip-diag")
+LETZTER = DIAG_DIR / "letztes_totp_fenster"  # nur die Fensternummer, kein Code
 
 OTP_INPUT = ("input[autocomplete='one-time-code'], input[name*='otp' i], input[name*='totp' i], "
              "input[name*='code' i]:not([type=hidden]), input[name*='token' i]:not([type=hidden]), "
@@ -99,10 +100,23 @@ async def zweiter_faktor(page, secret_b32: str) -> dict:
         return {"ok": False, "status": "2FA-Seite: kein Codefeld gefunden",
                 "seite": await _diag(page, "2fa_kein_codefeld"),
                 "hinweis": "Screenshot/HTML liegen in /data/work/studip-diag/ (ohne Eingaben)."}
-    # 2) Code erzeugen – nicht in den letzten 3 Sekunden eines 30-s-Fensters.
+    # 2) Code erzeugen – nicht in den letzten 3 Sekunden eines 30-s-Fensters und nie zweimal
+    #    denselben Code (der IdP lehnt einen schon benutzten Code ab).
     rest = 30 - (time.time() % 30)
     if rest < 3:
         await asyncio.sleep(rest + 0.5)
+    fenster = int(time.time() // 30)
+    try:
+        zuletzt = int(LETZTER.read_text().strip())
+    except Exception:
+        zuletzt = -1
+    if fenster <= zuletzt:
+        await asyncio.sleep((zuletzt + 1) * 30 - time.time() + 0.5)
+        fenster = int(time.time() // 30)
+    try:
+        DIAG_DIR.mkdir(parents=True, exist_ok=True); LETZTER.write_text(str(fenster))
+    except Exception:
+        pass
     await feld.first.fill(totp(secret_b32))
     btn = page.locator(SUBMIT)
     if await btn.count():
