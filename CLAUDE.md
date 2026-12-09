@@ -13,6 +13,7 @@ Antworten und Commit-Texte auf Deutsch.
   - `caddy` – HTTPS (Let's Encrypt) und Weiterleitung, siehe `Caddyfile`.
 - Daten liegen unter `./data` (im Container `/data`), nie im Repo.
 - `.env` (nicht im Repo) enthält Domain, Bridge-Token, WebDAV-Zugang usw.
+- Uni-Login (Stud.IP): seit 01.12.2026 2FA-Pflicht. `bridge/uni2fa.py` erzeugt den TOTP-Code aus `STUDIP_TOTP` (Einrichtungsseite) und wird von `studip_login` und `/data/work/uni-sync/uni_sync.py` genutzt. WebAuthn kann der Server nicht.
 - Zugangsdaten, die Joris über die Einrichtungsseite `/{TOKEN}/setup` einträgt, liegen in `/data/.secrets.json` (chmod 600). `secret(name)` liest erst dort, dann aus der Umgebung.
 
 ## Deploy

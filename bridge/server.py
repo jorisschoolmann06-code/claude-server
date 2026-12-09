@@ -13,6 +13,9 @@ from pathlib import Path
 import uvicorn
 from starlette.responses import JSONResponse, PlainTextResponse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import uni2fa  # 2FA (TOTP) beim Uni-Login
+
 from mcp.server.mcpserver import MCPServer, Image
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -385,13 +388,23 @@ async def studip_login(force: bool = False) -> dict:
             user_box = page.locator("input#username, input[name=j_username], input[name=username], input[type=text], input[type=email]").first
             await user_box.fill(user); await pw_box.fill(pw)
             await pw_box.press("Enter")
-            # ggf. Einwilligungs-/Weiter-Seiten (Shibboleth Attribute Release, SAML-POST)
-            for _ in range(4):
+            # ggf. 2FA (seit 01.12.2026 Pflicht), Einwilligungs-/Weiter-Seiten, SAML-POST
+            zweifa_versucht = False
+            for _ in range(5):
                 try: await page.wait_for_load_state("networkidle", timeout=15000)
                 except Exception: pass
                 steps.append(page.url.split("?")[0])
                 if "elearning.uni-bremen.de" in page.url and "sp.elearning" not in page.url:
                     break
+                if await uni2fa.ist_2fa_seite(page):
+                    if zweifa_versucht:
+                        return {"ok": False, "status": "2FA hängt", "schritte": steps}
+                    zweifa_versucht = True
+                    r = await uni2fa.zweiter_faktor(page, secret("STUDIP_TOTP"))
+                    if not r.get("ok"):
+                        r["schritte"] = steps
+                        return r
+                    continue
                 btn = page.locator("button[name=_eventId_proceed], input[name=_eventId_proceed], button[type=submit], input[type=submit]")
                 if await page.locator("input[type=password]").count():
                     err = (await page.locator(".error, .alert, .form-error, .output--error").all_inner_texts())[:2]
@@ -966,7 +979,8 @@ for _i in range(1, 6):
     SETUP_FIELDS += [(f"GMX{_i}_LABEL", f"GMX-Konto {_i} · Bezeichnung (z. B. privat, Uni, Shops)", "text"),
                      (f"GMX{_i}_USER", f"GMX-Konto {_i} · E-Mail-Adresse", "text"),
                      (f"GMX{_i}_PASS", f"GMX-Konto {_i} · Passwort (oder App-Passwort)", "password")]
-SETUP_FIELDS += [("STUDIP_USER", "Uni-Bremen-Benutzername (Stud.IP)", "text"), ("STUDIP_PASS", "Uni-Passwort (Stud.IP)", "password")]
+SETUP_FIELDS += [("STUDIP_USER", "Uni-Bremen-Benutzername (Stud.IP)", "text"), ("STUDIP_PASS", "Uni-Passwort (Stud.IP)", "password"),
+                 ("STUDIP_TOTP", "Uni-2FA: geheimer Schlüssel der Authenticator-App (Text unter dem QR-Code, onlinetools.uni-bremen.de)", "password")]
 SETUP_FIELDS += [("PERPLEXITY_API_KEY", "Perplexity-API-Schlüssel (perplexity.ai → Einstellungen → API)", "password")]
 
 async def setup_page(request):
